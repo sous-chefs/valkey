@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/sous-chefs/valkey/compare/v1.1.0...v1.1.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ci:** grant PR title validation access ([20fdadc](https://github.com/sous-chefs/valkey/commit/20fdadc56625afc0eba11aba8b1497004b6ff6bc))
+
 ## [1.1.0](https://github.com/sous-chefs/valkey/compare/v1.0.0...v1.1.0) (2026-06-30)
 
 

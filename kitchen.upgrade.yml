@@ -1,0 +1,25 @@
+---
+# Opt-in isolated Ubuntu suite. Pin two versions from the same signed archive.
+provisioner:
+  multiple_converge: 2
+  enforce_idempotency: true
+
+verifier:
+  name: inspec
+  sudo: true
+
+suites:
+  - name: upgrade
+    provisioner:
+      chef_options: "-z --chef-license accept-silent --named-run-list upgrade"
+    includes:
+      - ubuntu-24.04
+    run_list:
+      - recipe[test::upgrade]
+    attributes:
+      valkey_test:
+        from: "<%= ENV.fetch('VALKEY_UPGRADE_FROM') %>"
+        to: "<%= ENV.fetch('VALKEY_UPGRADE_TO') %>"
+    verifier:
+      inspec_tests:
+        - path: test/integration/upgrade

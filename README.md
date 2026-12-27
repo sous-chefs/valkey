@@ -12,6 +12,7 @@ Provides custom resources for installing Valkey and managing systemd Valkey serv
 * `valkey_install`
 * `valkey_server`
 * [`valkey_sentinel`](documentation/valkey_sentinel.md)
+* [`valkey_backup`, `valkey_restore` and `valkey_upgrade`](documentation/maintenance.md)
 
 ## Basic Usage
 

@@ -128,3 +128,40 @@ valkey_server 'local' do
   check_readiness true
   action [:create, :start]
 end
+
+ha_tls = { cert: '/etc/valkey/kitchen.crt', key: '/etc/valkey/kitchen.key',
+           ca: '/etc/valkey/kitchen.crt', replication: true }
+[6384, 6385, 6386].each do |listener|
+  settings = { announce_ip: '127.0.0.1', announce_port: listener, password: 'test-data', priority: 50,
+               backlog_size: '2mb', backlog_ttl: 600, min_replicas_to_write: 1, min_replicas_max_lag: 5 }
+  settings[:replicaof] = ['127.0.0.1', 6384] if listener == 6385
+  valkey_server "ha-#{listener}" do
+    port 0
+    tls ha_tls.merge(port: listener)
+    requirepass 'test-data'
+    replication settings unless listener == 6386
+    check_readiness true
+    action [:create, :start]
+  end
+end
+
+[26379, 26380, 26381].each do |listener|
+  valkey_sentinel listener.to_s do
+    port 0
+    tls ha_tls.merge(port: listener)
+    requirepass 'test-peers'
+    resolve_hostnames true
+    announce_ip '127.0.0.1'
+    announce_port listener
+    monitors 'queue' => { host: '127.0.0.1', port: 6384, quorum: 2, down_after_milliseconds: 3000,
+                          failover_timeout: 15_000, parallel_syncs: 1, auth_pass: 'test-data' },
+             'other' => { host: '127.0.0.1', port: 6386, quorum: 2, auth_pass: 'test-data' }
+    check_readiness true
+    action [:create, :start]
+  end
+end
+
+cookbook_file '/usr/local/bin/test-valkey-ha' do
+  source 'test-valkey-ha.sh'
+  mode '0700'
+end

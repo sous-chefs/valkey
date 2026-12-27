@@ -9,6 +9,7 @@ transport:
 
 provisioner:
   name: dokken
+  chef_options: "-z --chef-license accept-silent"
 
 platforms:
   - name: almalinux-9

@@ -130,3 +130,44 @@ For externally managed ACLs, set `extra_config 'aclfile' => '/etc/valkey/users.a
 `requirepass` and `acl_users`. Chef leaves that file untouched and cannot infer authentication
 requirements from it. The same non-loopback exposure checks apply.
 See the [Valkey ACL guide](https://valkey.io/topics/acl/) for command categories and patterns.
+
+## Replication
+
+Set `replication` on **every** server in a Sentinel group, including the initial primary. Use
+`replication({})` for a primary with default settings. Use symbol keys for replication options.
+For TLS set `replication: true` in the separate `tls` hash on all servers and Sentinels.
+
+```ruby
+valkey_server 'queue-copy' do
+  bind '10.0.0.12'
+  readiness_host '10.0.0.12'
+  port 0
+  tls port: 6379, cert: '/etc/valkey/server.crt', key: '/etc/valkey/server.key',
+      ca: '/etc/valkey/ca.crt', replication: true
+  requirepass secrets.fetch('queue')
+  replication replicaof: ['10.0.0.11', 6379], password: secrets.fetch('queue'),
+              priority: 50, backlog_size: '128mb', backlog_ttl: 3600,
+              min_replicas_to_write: 1, min_replicas_max_lag: 5,
+              announce_ip: '10.0.0.12', announce_port: 6379
+  check_readiness true
+  action [:create, :start]
+end
+```
+
+| Option | Behaviour |
+| --- | --- |
+| `replicaof` | Initial upstream host or IP and port. Omit on the initial primary. This setting only seeds a new instance. |
+| `password`, `user` | Upstream password and optional ACL account. Configure on all nodes so a demoted primary can authenticate. Grant the replica account `ping`, `replconf` and `psync`. |
+| `priority` | Lower positive numbers take precedence in Sentinel promotion. Zero prevents promotion. |
+| `announce_ip`, `announce_port` | Address and port peers should use to reach this replica, including after address translation. |
+| `backlog_size`, `backlog_ttl` | Replication history size and seconds to keep the backlog after the last replica leaves. Zero seconds keeps it indefinitely. Size for peak write rate and expected outage length. |
+| `min_replicas_to_write`, `min_replicas_max_lag` | Minimum count of healthy replicas and maximum acknowledgement lag in seconds. Set both to positive numbers to reject writes when the count falls short. |
+
+[Partial synchronisation](https://valkey.io/topics/replication/) needs a matching replication history
+and enough backlog. A full sync can still occur. RDB supports partial sync on graceful replica restart.
+A write guard reduces the window of lost writes but cannot guarantee durability. With a minimum of
+one healthy replica and only two servers, writes pause during failover until the other node rejoins.
+
+Use managed systemd units with separate data and configuration directories. Omit `includes` and
+raw role directives in HA mode. Read [Sentinel state ownership](valkey_sentinel.md#state-ownership)
+before changing a live deployment.

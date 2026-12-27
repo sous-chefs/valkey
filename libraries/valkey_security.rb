@@ -18,13 +18,8 @@ module ValkeyCookbook
     end
 
     def validate!(resource)
-      tls = resource.tls
-      if tls
-        raise ArgumentError, 'TLS requires port 0 to disable plaintext' unless resource.port.zero?
-        validate_tls!(tls)
-      end
+      validate_listener!(resource, !resource.acl_users.empty?)
       if resource.requirepass
-        raise ArgumentError, 'Empty requirepass' if resource.requirepass.empty?
         raise ArgumentError, 'Choose requirepass or acl_users' unless resource.acl_users.empty?
       end
       external_acl = resource.extra_config.keys.any? { |key| key.to_s.casecmp?('aclfile') }
@@ -37,9 +32,20 @@ module ValkeyCookbook
       if resource.check_readiness && (resource.readiness_user || !resource.acl_users.empty?) && !resource.acl_users.key?(resource.readiness_user)
         raise ArgumentError, 'Select a readiness_user from acl_users'
       end
+    end
+
+    def validate_listener!(resource, named_users = false)
+      tls = resource.tls
+      if tls
+        raise ArgumentError, 'TLS requires port 0 to disable plaintext' unless resource.port.zero?
+        validate_tls!(tls)
+      end
+      if resource.requirepass
+        raise ArgumentError, 'Empty requirepass' if resource.requirepass.empty?
+      end
       return if resource.allow_unsafe_exposure || loopback?(resource.bind)
       return if resource.port.zero? && !tls
-      return if tls && (tls.fetch(:auth_clients, true) || resource.requirepass || !resource.acl_users.empty?)
+      return if tls && (tls.fetch(:auth_clients, true) || resource.requirepass || named_users)
 
       raise ArgumentError, 'Non-loopback listeners require authenticated TLS or allow_unsafe_exposure'
     end

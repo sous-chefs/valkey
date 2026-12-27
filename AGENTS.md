@@ -42,4 +42,4 @@ Source installation is not implemented in the initial resource surface. Prefer a
 ## Test and CI Notes
 
 * Dokken is appropriate for the default package/service workflow because Valkey does not require kernel modules or a hypervisor.
-* The supported local and CI platform set is Ubuntu 24.04 and AlmaLinux 9.
+* The supported local and CI platform set is Ubuntu 24.04, Debian 13, AlmaLinux 9 and Rocky Linux 9.

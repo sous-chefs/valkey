@@ -11,4 +11,6 @@ issues_url        'https://github.com/sous-chefs/valkey/issues'
 chef_version      '>= 16.0'
 
 supports 'almalinux', '>= 9.0'
+supports 'debian', '>= 13.0'
+supports 'rocky', '>= 9.0'
 supports 'ubuntu', '>= 24.04'

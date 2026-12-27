@@ -8,6 +8,11 @@ control 'valkey-binaries-01' do
     its('exit_status') { should eq 0 }
   end
 
+  # redis_version is a compatibility string, even on 8.x.
+  describe command("valkey-cli INFO server | awk -F'[:.]' '/^valkey_version:/ { if ($2 > 7 || ($2 == 7 && $3 >= 2)) ok=1 } END { exit !ok }'") do
+    its('exit_status') { should eq 0 }
+  end
+
   describe command('/usr/bin/valkey-cli --version') do
     its('exit_status') { should eq 0 }
   end
@@ -133,8 +138,11 @@ control 'valkey-security' do
   describe command("#{authenticated} PING") do
     its('stdout') { should match(/NOAUTH/) }
   end
+  describe command("printf 'SET app:demo hello\\nGET app:demo\\n' | REDISCLI_AUTH=test-app #{authenticated} --user app --raw") do
+    its('stdout') { should eq "OK\nhello\n" }
+  end
   {
-    'app' => { 'SET app:demo hello' => /^OK$/, 'GET app:demo' => /^hello$/, 'GET other:key' => /NOPERM/,
+    'app' => { 'GET other:key' => /NOPERM/,
                'PUBLISH events:demo hello' => /^0$/, 'PUBLISH private hello' => /NOPERM/, 'CONFIG GET port' => /NOPERM/ },
     'replica' => { 'PING' => /^PONG$/, 'GET app:demo' => /NOPERM/ },
     'monitor' => { 'PING' => /^PONG$/, 'SET app:demo data' => /NOPERM/ },

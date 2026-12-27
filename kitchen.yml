@@ -23,6 +23,8 @@ verifier:
 
 platforms:
   - name: almalinux-9
+  - name: debian-13
+  - name: rockylinux-9
   - name: ubuntu-24.04
 
 x-run_lists:

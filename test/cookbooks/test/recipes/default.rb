@@ -165,3 +165,5 @@ cookbook_file '/usr/local/bin/test-valkey-ha' do
   source 'test-valkey-ha.sh'
   mode '0700'
 end
+
+include_recipe 'test::maintenance'

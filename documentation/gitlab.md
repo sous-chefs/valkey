@@ -7,11 +7,11 @@ Valkey 7.2 as the minimum and recommended version. Kitchen also exercises newer 
 versions. These examples cover standalone and Sentinel deployments. Exclude Cluster and
 serverless endpoints. The checks exercise Redis clients against Valkey and do not certify GitLab.
 
-## Run the catalogue
+## Run the workload tests
 
 Use disposable Dokken instances. The [default recipe](../test/cookbooks/test/recipes/default.rb)
 installs Valkey, generates a temporary certificate and starts the HA group. It includes the
-[GitLab stores](../test/cookbooks/test/recipes/gitlab.rb) and
+[workload examples](../test/cookbooks/test/recipes/workloads.rb) and
 [recovery rehearsal](../test/cookbooks/test/recipes/maintenance.rb).
 The lab restarts services, forces a failover and replaces test data.
 
@@ -26,9 +26,9 @@ kitchen verify default-ubuntu-2404
 Each converge runs Chef twice and requires zero updates on the second pass.
 Repeat both commands to check that the elected primary survives Chef.
 Other targets are `default-almalinux-9`, `default-debian-13` and `default-rockylinux-9`.
-[InSpec](../test/integration/default/controls/gitlab_spec.rb) checks queue order, session
+[InSpec](../test/integration/default/controls/workloads_spec.rb) checks queue order, session
 expiry, eviction policy, connectivity and metrics. On Ubuntu and Debian a
-[redis-py client](../test/cookbooks/test/files/default/test-gitlab-client.py) also reuses
+[redis-py client](../test/cookbooks/test/files/default/test-valkey-client.py) also reuses
 a connection pool after restart and discovers the primary over mutual TLS.
 
 For a wrapper cookbook, copy the relevant resource blocks into your own recipe after
@@ -54,12 +54,12 @@ the limit because reaching it can reject writes.
 redis['enable'] = false
 gitlab_rails['redis_host'] = '127.0.0.1'
 gitlab_rails['redis_port'] = 6400
-gitlab_rails['redis_password'] = 'test-gitlab'
+gitlab_rails['redis_password'] = 'test-persistent'
 ```
 
 ## Split persistent data and cache
 
-Keep the single-store settings and add `gitlab-cache` on 6403. Only this disposable store uses
+Keep the single-store settings and add `workload-cache` on 6403. Only this disposable store uses
 `allkeys-lru` with scheduled snapshots and AOF disabled. Keep all other classes on 6400.
 
 ```ruby
@@ -73,14 +73,14 @@ to the split layout. All three stores use `noeviction`. Leave the base connectio
 for other persistence classes. Drain writers and transfer existing data before changing URLs.
 
 ```ruby
-gitlab_rails['redis_queues_instance'] = 'redis://:test-gitlab@127.0.0.1:6401'
-gitlab_rails['redis_sessions_instance'] = 'redis://:test-gitlab@127.0.0.1:6402'
-gitlab_rails['redis_shared_state_instance'] = 'redis://:test-gitlab@127.0.0.1:6400'
+gitlab_rails['redis_queues_instance'] = 'redis://:test-persistent@127.0.0.1:6401'
+gitlab_rails['redis_sessions_instance'] = 'redis://:test-persistent@127.0.0.1:6402'
+gitlab_rails['redis_shared_state_instance'] = 'redis://:test-persistent@127.0.0.1:6400'
 ```
 
 ## Server-authenticated TLS
 
-Use the `gitlab-tls` block as an alternative single store. Plain TCP is disabled and
+Use the `workload-tls` block as an alternative single store. Plain TCP is disabled and
 `auth_clients: false` allows password-authenticated clients without client certificates.
 Install the issuing CA on every client. For this lab the CA file is `/etc/valkey/kitchen.crt`.
 
@@ -128,8 +128,8 @@ gitlab_rails['redis_sentinels_tls_client_key_file'] = '/etc/valkey/kitchen.key'
 
 ## Redis-style names and Unix sockets
 
-The `socket` resource renders `/etc/redis-gitlab/redis-gitlab.conf` for
-`redis-gitlab.service` with isolated data in `/var/lib/redis-gitlab`. TCP is off.
+The `socket` resource renders `/etc/redis-compat/redis-compat.conf` for
+`redis-compat.service` with isolated data in `/var/lib/redis-compat`. TCP is off.
 Allow the GitLab processes to traverse the runtime directory and connect to the
 socket using a dedicated service group. Restart those processes after changing group
 membership. Keep access to configuration and keys separate. For legacy CLI names,
@@ -138,7 +138,7 @@ check availability and conflicts before enabling
 
 ```ruby
 redis['enable'] = false
-gitlab_rails['redis_socket'] = '/run/redis-gitlab/redis.socket'
+gitlab_rails['redis_socket'] = '/run/redis-compat/redis.socket'
 gitlab_rails['redis_password'] = 'test-socket'
 ```
 

@@ -17,7 +17,7 @@ def check(condition, message):
 
 
 def store(port):
-    return Redis(host="127.0.0.1", port=port, password="test-gitlab", socket_timeout=3)
+    return Redis(host="127.0.0.1", port=port, password="test-persistent", socket_timeout=3)
 
 
 queues = store(6401)
@@ -33,7 +33,7 @@ check(queues.get(key) is None, "unexpected shared keyspace")
 check(0 < sessions.pttl(key) <= 2000, "session TTL missing")
 
 # Reuse the same connection pool after a genuine service interruption.
-subprocess.run(["systemctl", "restart", "valkey-gitlab-queues"], check=True)
+subprocess.run(["systemctl", "restart", "valkey-workload-queues"], check=True)
 try:
     queues.ping()
 except ConnectionError:

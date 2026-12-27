@@ -175,4 +175,4 @@ cookbook_file '/usr/local/bin/test-valkey-ha' do
 end
 
 include_recipe 'test::maintenance'
-include_recipe 'test::gitlab'
+include_recipe 'test::workloads'

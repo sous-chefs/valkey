@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
-control 'valkey-gitlab-stores' do
+control 'valkey-workload-stores' do
   title 'Only disposable cache data is eligible for eviction'
   [6400, 6401, 6402, 6403].each do |listener|
     cache = listener == 6403
-    password = cache ? 'test-cache' : 'test-gitlab'
+    password = cache ? 'test-cache' : 'test-persistent'
     cli = "REDISCLI_AUTH=#{password} valkey-cli --raw -p #{listener}"
     describe command("#{cli} CONFIG GET maxmemory-policy") do
       its('stdout') { should eq "maxmemory-policy\n#{cache ? 'allkeys-lru' : 'noeviction'}\n" }
@@ -21,11 +21,11 @@ control 'valkey-gitlab-stores' do
 
   describe command(<<~SH) do
     set -eu
-    export REDISCLI_AUTH=test-gitlab
+    export REDISCLI_AUTH=test-persistent
     key=$(cat /proc/sys/kernel/random/uuid)
     for port in 6400 6401; do
       test "$(valkey-cli -p "$port" LPUSH "queue:$key" first second)" = 2
-      if test "$port" = 6401; then systemctl restart valkey-gitlab-queues; fi
+      if test "$port" = 6401; then systemctl restart valkey-workload-queues; fi
       test "$(valkey-cli -p "$port" BRPOP "queue:$key" 1 | tail -1)" = first
       test "$(valkey-cli -p "$port" BRPOP "queue:$key" 1 | tail -1)" = second
     done
@@ -41,19 +41,19 @@ control 'valkey-gitlab-stores' do
   end
 
   if os.debian?
-    describe command('/usr/local/bin/test-gitlab-client') do
+    describe command('/usr/local/bin/test-valkey-client') do
       its('exit_status') { should eq 0 }
       its('stderr') { should eq '' }
     end
   end
 end
 
-control 'valkey-gitlab-endpoints' do
-  title 'GitLab clients can connect over TLS, a Unix socket and an external supervisor'
+control 'valkey-client-endpoints' do
+  title 'Clients reach TLS, Unix socket and externally supervised instances'
   describe command('REDISCLI_AUTH=test-tls valkey-cli --tls --cacert /etc/valkey/kitchen.crt -p 6404 PING') do
     its('stdout') { should eq "PONG\n" }
   end
-  describe command('REDISCLI_AUTH=test-socket valkey-cli -s /run/redis-gitlab/redis.socket PING') do
+  describe command('REDISCLI_AUTH=test-socket valkey-cli -s /run/redis-compat/redis.socket PING') do
     its('stdout') { should eq "PONG\n" }
   end
   describe file('/etc/systemd/system/valkey-external.service') do
@@ -74,7 +74,7 @@ control 'valkey-gitlab-endpoints' do
   end
 end
 
-control 'valkey-gitlab-exporter' do
+control 'valkey-metrics-exporter' do
   title 'An INFO-only monitor can export memory and eviction counters over mTLS'
   describe command('REDISCLI_AUTH=test-monitor /usr/local/bin/valkey-metrics --user monitor -p 6383 --tls --cacert /etc/valkey/kitchen.crt --cert /etc/valkey/kitchen.crt --key /etc/valkey/kitchen.key') do
     its('exit_status') { should eq 0 }

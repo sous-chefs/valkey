@@ -37,6 +37,7 @@ end
 # Start with the packaged binary, then change only the unit's ExecStart.
 valkey_server 'binary-before' do
   instance_name 'binary'
+  save [[60, 5], [300, 1]]
   port 6382
   action [:create, :start]
   not_if { ::File.exist?('/var/lib/valkey-binary/wrapper.pid') }
@@ -53,7 +54,45 @@ end
 
 valkey_server 'binary-after' do
   instance_name 'binary'
+  save [[60, 5], [300, 1]]
   binary_path '/usr/local/bin/test-valkey-server'
   port 6382
+  action [:create, :start]
+end
+
+file '/etc/valkey/tuning-first.conf' do
+  content "timeout 20\n"
+end
+
+file '/etc/valkey/tuning-second.conf' do
+  content "timeout 30\n"
+end
+
+valkey_server 'tuned' do
+  port 0
+  bind ['127.0.0.1', '-::1']
+  unixsocket '/run/valkey-tuned/valkey.sock'
+  unixsocketperm '770'
+  check_readiness true
+  save []
+  appendonly true
+  appendfsync 'always'
+  auto_aof_rewrite_percentage 75
+  auto_aof_rewrite_min_size '8mb'
+  maxmemory '64mb'
+  maxmemory_policy 'allkeys-lru'
+  maxmemory_samples 7
+  maxclients 12000
+  tcp_keepalive 120
+  io_threads 2
+  lazyfree_lazy_eviction true
+  lazyfree_lazy_expire true
+  lazyfree_lazy_server_del false
+  activedefrag false
+  slowlog_log_slower_than 1000
+  slowlog_max_len 64
+  latency_monitor_threshold 5
+  notify_keyspace_events 'Ex'
+  includes ['/etc/valkey/tuning-first.conf', '/etc/valkey/tuning-second.conf']
   action [:create, :start]
 end

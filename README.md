@@ -5,7 +5,16 @@ Provides custom resources for installing Valkey and managing systemd Valkey serv
 ## Supported Platforms
 
 * AlmaLinux 9
+* Debian 13
+* Rocky Linux 9
 * Ubuntu 24.04
+
+The [workload examples](test/cookbooks/test/recipes/workloads.rb) cover persistent stores,
+queues, sessions and disposable caches. The [GitLab deployment guide](documentation/gitlab.md)
+maps these examples to GitLab Linux package settings.
+
+On fresh Debian hosts, plan for the [distribution service](documentation/valkey_install.md)
+before using port 6379.
 
 ## Resources
 

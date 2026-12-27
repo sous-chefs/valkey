@@ -5,6 +5,21 @@ require 'spec_helper'
 describe 'valkey_install' do
   step_into :valkey_install
 
+  context 'on Debian 13' do
+    platform 'debian', '13'
+
+    recipe do
+      valkey_install 'default'
+      valkey_install 'custom' do
+        package_name 'custom-server'
+        action :hold
+      end
+    end
+
+    it { is_expected.to install_package('valkey-server') }
+    it { is_expected.to lock_package('custom-server') }
+  end
+
   context 'on ubuntu' do
     platform 'ubuntu', '24.04'
 

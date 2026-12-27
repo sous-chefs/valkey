@@ -16,6 +16,18 @@ Installs or removes Valkey packages.
 - `install_doc_package` (`Boolean`, default: `false`): Install Valkey documentation package
 - `doc_package_name` (`String`, default: `nil`): Override documentation package name
 
+## Distribution services
+
+Debian 13 uses `valkey-server` with its `valkey-tools` dependency. The main package defaults to
+`valkey` on Ubuntu 24.04, AlmaLinux 9 and Rocky Linux 9. Explicit package names take precedence.
+
+Check for an existing distribution unit, its listener and data before installing.
+Debian can start `valkey-server.service` on 6379 during installation. The
+[Kitchen fixture](../test/cookbooks/test/recipes/default.rb) masks that unit **before**
+installing on a clean Debian image. The resource leaves distribution services alone.
+On a populated host preserve the existing service, choose isolated paths and another
+port, and migrate before retiring the old instance.
+
 ## Repository and version management
 
 Set `repository_url` to an HTTPS repository. On APT, provide the absolute path to a previously installed

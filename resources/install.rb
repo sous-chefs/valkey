@@ -21,7 +21,10 @@ default_action :install
 
 action_class do
   def resolved_package_name
-    new_resource.package_name || 'valkey'
+    return new_resource.package_name if new_resource.package_name
+    return 'valkey-server' if platform?('debian') && node['platform_version'].to_i >= 13
+
+    'valkey'
   end
 
   def resolved_compat_package_name

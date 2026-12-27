@@ -1,5 +1,12 @@
 # frozen_string_literal: true
 
+# Keep Debian's packaged service off port 6379 in this disposable lab.
+if platform?('debian')
+  link '/etc/systemd/system/valkey-server.service' do
+    to '/dev/null'
+  end
+end
+
 valkey_install 'default'
 
 valkey_server 'default' do
@@ -139,6 +146,7 @@ ha_tls = { cert: '/etc/valkey/kitchen.crt', key: '/etc/valkey/kitchen.key',
     port 0
     tls ha_tls.merge(port: listener)
     requirepass 'test-data'
+    maxmemory_policy 'noeviction'
     replication settings unless listener == 6386
     check_readiness true
     action [:create, :start]
@@ -167,3 +175,4 @@ cookbook_file '/usr/local/bin/test-valkey-ha' do
 end
 
 include_recipe 'test::maintenance'
+include_recipe 'test::workloads'

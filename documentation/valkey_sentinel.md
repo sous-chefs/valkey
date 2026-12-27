@@ -6,7 +6,7 @@ addresses and a stable group name for discovery. On an existing deployment, boot
 Sentinels with the **current** primary address.
 
 ```ruby
-valkey_sentinel 'gitlab' do
+valkey_sentinel 'primary' do
   bind '10.0.0.21'
   readiness_host '10.0.0.21'
   port 0

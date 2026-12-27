@@ -9,7 +9,7 @@ Creates a systemd-managed Valkey server instance.
 - `:stop`: Stops the service
 - `:restart`: Restarts the service
 - `:reload`: Reloads or restarts the service
-- `:delete`: Removes the unit, config, and managed directories
+- `:delete`: Stops and removes the managed unit and deletes only the instance configuration file
 
 ## Properties
 
@@ -32,6 +32,22 @@ Creates a systemd-managed Valkey server instance.
 - `requirepass` (`String`, default: `nil`): Password, marked sensitive
 - `maxmemory` (`String`, default: `nil`): Optional maxmemory value
 - `extra_config` (`Hash`, default: `{}`): Additional config directives
+
+## Instance lifecycle
+
+A named instance uses its service name for the directories under `/var/lib`, `/var/log` and `/run`.
+The default instance retains the paths listed above. Assign each instance a distinct port and data directory.
+If an existing named instance config points to the former shared `/var/lib/valkey`, Chef stops before switching
+directories. Set `data_dir` explicitly to retain its existing location, or migrate its data separately.
+Keep runtime directories separate from each other and from managed config, data and log directories.
+Systemd creates the service-specific `/run/<service_name>` directory on startup and preserves it on shutdown.
+Chef creates custom runtime paths at converge time. Arrange for volatile custom paths to exist at boot.
+Deletion preserves data, logs, shared configuration directories and accounts.
+
+Set `manage_service false` to render files for an external supervisor. Service actions then leave process
+management to that supervisor. For systemd, `restart_policy` accepts `no`, `on-failure` (default), or `always`.
+Systemd sends SIGTERM to shut down without credentials. Set `check_readiness true` to wait for an authenticated
+PING after starts, restarts or reloads. Set `readiness_host` when the instance uses a different loopback address.
 
 ## Examples
 

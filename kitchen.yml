@@ -9,6 +9,8 @@ transport:
 
 provisioner:
   name: chef_infra
+  multiple_converge: 2
+  enforce_idempotency: true
   product_name: chef
   product_version: latest
   channel: stable

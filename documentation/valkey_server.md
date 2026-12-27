@@ -85,3 +85,48 @@ valkey_server 'cache' do
   action [:create, :start]
 end
 ```
+
+## TLS and access control
+
+Use authenticated TLS for non-loopback listeners. Plain TCP on a non-loopback address or remote
+TLS without authentication requires an explicit `allow_unsafe_exposure true`. Protected mode stays on
+by default. Only use trusted includes as they can override listener and access settings.
+
+Provision readable PEM files before convergence. Restrict private keys to mode 0600, or 0640 with
+a trusted service group. The `tls` hash uses symbol keys. Set `port 0` on the resource to disable
+plaintext and supply the secure port inside `tls`. TLS permits 1.2 and 1.3. Mutual TLS is the default.
+Use `auth_clients: false` for server-only TLS with password authentication. Set `replication: true`
+for outgoing TLS replication. The optional pair `client_cert` and `client_key` overrides the server
+identity for outgoing connections and mutual TLS readiness. Rotate files together before the next
+converge. A fingerprint change triggers a service restart even when paths stay the same. External
+supervisors must restart their own services. Instance deletion leaves certificates in place.
+
+Supply unique, randomly generated passwords from a secret provider. Use either `requirepass` or
+`acl_users`. With named users the default user is disabled. Each account starts without permissions.
+Give commands and categories without prefixes, and supply key and channel glob patterns separately.
+The monitor below checks readiness and can read server information. Grant further commands separately
+if using Sentinel for failover.
+
+```ruby
+valkey_server 'secure' do
+  port 0
+  tls port: 6383, cert: '/etc/valkey/server.crt', key: '/etc/valkey/server.key',
+      ca: '/etc/valkey/ca.crt', replication: true
+  acl_users 'app' => { password: secrets.fetch('app'), keys: ['app:*'], channels: ['events:*'],
+                       categories: ['read'], commands: %w(set publish) },
+            'replica' => { password: secrets.fetch('replica'), commands: %w(ping replconf psync) },
+            'monitor' => { password: secrets.fetch('monitor'), commands: %w(ping info) }
+  readiness_user 'monitor'
+  check_readiness true
+  action [:create, :start]
+end
+```
+
+Readiness prefers a configured Unix socket, then TLS, then TCP. The CLI receives passwords via
+`REDISCLI_AUTH`. Configuration containing ACL password hashes, a plaintext `requirepass` or extra
+directives uses mode 0600. Chef suppresses configuration diffs and disables file backups.
+Use typed properties for managed TLS and authentication directives in place of `extra_config`.
+For externally managed ACLs, set `extra_config 'aclfile' => '/etc/valkey/users.acl'` and omit both
+`requirepass` and `acl_users`. Chef leaves that file untouched and cannot infer authentication
+requirements from it. The same non-loopback exposure checks apply.
+See the [Valkey ACL guide](https://valkey.io/topics/acl/) for command categories and patterns.

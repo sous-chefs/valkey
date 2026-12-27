@@ -26,6 +26,10 @@ property :protected_mode, [true, false], default: true
 property :supervised, String, default: lazy { manage_service ? 'systemd' : 'no' }
 property :appendonly, [true, false], default: false
 property :requirepass, [String, NilClass], sensitive: true
+property :tls, Hash
+property :acl_users, Hash, default: {}, sensitive: true
+property :readiness_user, String
+property :allow_unsafe_exposure, [true, false], default: false
 property :maxmemory, [String, NilClass]
 property :save, Array
 property :appendfsync, String, equal_to: %w(always everysec no)
@@ -48,7 +52,7 @@ property :notify_keyspace_events, String
 property :unixsocket, String
 property :unixsocketperm, String, regex: /\A[0-7]{3}\z/
 property :includes, Array
-property :extra_config, Hash, default: {}
+property :extra_config, Hash, default: {}, sensitive: true
 
 default_action :create
 
@@ -110,7 +114,11 @@ action_class do
       end
       directives << ['include', paths]
     end
-    ValkeyCookbook::Config.render(directives + new_resource.extra_config.sort_by { |key, _| key.to_s })
+    tls = new_resource.tls
+    directives.concat(ValkeyCookbook::Security.tls_directives(tls)) if tls
+    rendered = ValkeyCookbook::Config.render(directives + new_resource.extra_config.sort_by { |key, _| key.to_s })
+    rendered << "# TLS material #{ValkeyCookbook::Security.tls_fingerprint(tls)}\n" if tls
+    rendered << ValkeyCookbook::Security.acl(new_resource.acl_users)
   end
 
   def validate_identity!
@@ -127,6 +135,7 @@ action_class do
 
   def validate_instance!
     validate_identity!
+    ValkeyCookbook::Security.validate!(new_resource)
     raise ArgumentError, 'Invalid Valkey port' unless (0..65_535).cover?(new_resource.port)
 
     if new_resource.instance_name != 'default' && ::File.file?(config_path)
@@ -163,6 +172,7 @@ action_class do
     claims = node.run_state[:valkey_instance_claims] ||= {}
     identities = [[:unit, resolved_service_name], [:data, directories[:data_dir]], [:config, config_path]]
     identities << [:port, new_resource.port] if new_resource.port.positive?
+    identities << [:port, new_resource.tls[:port]] if new_resource.tls
     identities.each do |claim|
       owner = claims[claim]
       raise ArgumentError, "Valkey instances share #{claim.join(' ')}" if owner && owner != instance
@@ -183,16 +193,23 @@ action_class do
     left == right || left.start_with?("#{right}/") || right.start_with?("#{left}/")
   end
 
+  def instance_ready?
+    username = new_resource.readiness_user
+    password = username ? new_resource.acl_users.fetch(username).fetch(:password) : new_resource.requirepass
+    valkey_ready?(new_resource.cli_path, new_resource.readiness_host, new_resource.port, password,
+                  new_resource.unixsocket, username: username, tls: new_resource.tls)
+  end
+
   def check_ready
     return unless new_resource.check_readiness
 
     ruby_block "wait for #{resolved_service_name} readiness" do
       block do
-        unless valkey_ready?(new_resource.cli_path, new_resource.readiness_host, new_resource.port, new_resource.requirepass, new_resource.unixsocket)
+        unless instance_ready?
           raise "Valkey #{resolved_service_name} did not become ready"
         end
       end
-      not_if { valkey_ready?(new_resource.cli_path, new_resource.readiness_host, new_resource.port, new_resource.requirepass, new_resource.unixsocket) }
+      not_if { instance_ready? }
       retries 10
       retry_delay 1
     end
@@ -256,8 +273,9 @@ action :create do
     content rendered_config
     owner new_resource.user
     group new_resource.group
-    mode '0640'
-    sensitive !new_resource.requirepass.nil?
+    mode(new_resource.requirepass || !new_resource.acl_users.empty? || !new_resource.extra_config.empty? ? '0600' : '0640')
+    sensitive true
+    backup false
   end
 
   next unless new_resource.manage_service
@@ -325,6 +343,8 @@ action :delete do
   end if new_resource.manage_service
 
   file config_path do
+    sensitive true
+    backup false
     action :delete
   end
 end

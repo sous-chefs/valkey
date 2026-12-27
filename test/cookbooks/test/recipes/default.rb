@@ -96,3 +96,35 @@ valkey_server 'tuned' do
   includes ['/etc/valkey/tuning-first.conf', '/etc/valkey/tuning-second.conf']
   action [:create, :start]
 end
+
+execute 'generate disposable Kitchen TLS material' do
+  cwd '/etc/valkey'
+  command <<~SH
+    set -eu
+    umask 077
+    openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=localhost \
+      -addext 'subjectAltName=IP:127.0.0.1' -keyout kitchen.key -out kitchen.crt
+    chown valkey:valkey kitchen.key kitchen.crt
+  SH
+  creates '/etc/valkey/kitchen.crt'
+end
+
+valkey_server 'secure' do
+  port 0
+  tls port: 6383, cert: '/etc/valkey/kitchen.crt', key: '/etc/valkey/kitchen.key',
+      ca: '/etc/valkey/kitchen.crt', replication: true
+  acl_users 'app' => { password: 'test-app', keys: ['app:*'], channels: ['events:*'], categories: ['read'], commands: %w(set publish) },
+            'replica' => { password: 'test-replica', commands: %w(ping replconf psync) },
+            'monitor' => { password: 'test-monitor', commands: %w(ping info) }
+  readiness_user 'monitor'
+  check_readiness true
+  action [:create, :start]
+end
+
+valkey_server 'local' do
+  port 0
+  unixsocket '/run/valkey-local/local.sock'
+  requirepass 'test-local'
+  check_readiness true
+  action [:create, :start]
+end

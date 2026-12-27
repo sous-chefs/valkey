@@ -53,7 +53,7 @@ control 'valkey-named-instance' do
     it { should be_running }
   end
 
-  describe command('env REDISCLI_AUTH=test-only /usr/bin/valkey-cli -p 6380 CONFIG GET dir') do
+  describe command('REDISCLI_AUTH=test-only /usr/bin/valkey-cli -p 6380 CONFIG GET dir') do
     its('stdout') { should match(%r{^/var/lib/valkey-cache$}) }
   end
 
@@ -120,5 +120,39 @@ control 'valkey-persistence-recovery' do
   end
   describe command('valkey-cli -p 6382 --raw CONFIG GET save') do
     its('stdout') { should eq "save\n60 5 300 1\n" }
+  end
+end
+
+control 'valkey-security' do
+  title 'TLS clients authenticate with separate identities and restricted permissions'
+  cli = 'valkey-cli --tls --cacert /etc/valkey/kitchen.crt -p 6383'
+  authenticated = "#{cli} --cert /etc/valkey/kitchen.crt --key /etc/valkey/kitchen.key"
+  describe command("#{cli} PING") do
+    its('exit_status') { should_not eq 0 }
+  end
+  describe command("#{authenticated} PING") do
+    its('stdout') { should match(/NOAUTH/) }
+  end
+  {
+    'app' => { 'SET app:demo hello' => /^OK$/, 'GET app:demo' => /^hello$/, 'GET other:key' => /NOPERM/,
+               'PUBLISH events:demo hello' => /^0$/, 'PUBLISH private hello' => /NOPERM/, 'CONFIG GET port' => /NOPERM/ },
+    'replica' => { 'PING' => /^PONG$/, 'GET app:demo' => /NOPERM/ },
+    'monitor' => { 'PING' => /^PONG$/, 'SET app:demo data' => /NOPERM/ },
+  }.each do |username, checks|
+    checks.each do |operation, expected|
+      describe command("REDISCLI_AUTH=test-#{username} #{authenticated} --user #{username} #{operation}") do
+        its('stdout') { should match(expected) }
+      end
+    end
+  end
+  describe command('REDISCLI_AUTH=test-local valkey-cli -s /run/valkey-local/local.sock PING') do
+    its('stdout') { should match(/^PONG$/) }
+  end
+  describe file('/etc/valkey/valkey-secure.conf') do
+    its('content') { should match(/^port 0$/) }
+    its('content') { should match(/^tls-replication yes$/) }
+    its('content') { should match(/^tls-protocols "TLSv1.2 TLSv1.3"$/) }
+    its('content') { should_not match(/test-app|test-monitor|test-replica/) }
+    its('mode') { should cmp '0600' }
   end
 end

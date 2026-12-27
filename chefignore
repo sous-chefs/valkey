@@ -5,3 +5,7 @@
 Policyfile.lock.json
 spec
 test
+.bundle
+.superpowers
+tmp/*
+vendor/*

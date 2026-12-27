@@ -20,13 +20,34 @@ property :manage_service, [true, false], default: true
 property :restart_policy, String, equal_to: %w(no on-failure always), default: 'on-failure'
 property :check_readiness, [true, false], default: false
 property :readiness_host, String, default: '127.0.0.1'
-property :bind, String, default: '127.0.0.1'
+property :bind, [String, Array], default: '127.0.0.1'
 property :port, Integer, default: 6379
 property :protected_mode, [true, false], default: true
 property :supervised, String, default: lazy { manage_service ? 'systemd' : 'no' }
 property :appendonly, [true, false], default: false
 property :requirepass, [String, NilClass], sensitive: true
 property :maxmemory, [String, NilClass]
+property :save, Array
+property :appendfsync, String, equal_to: %w(always everysec no)
+property :auto_aof_rewrite_percentage, Integer, callbacks: { 'must be non-negative' => ->(v) { v >= 0 } }
+property :auto_aof_rewrite_min_size, String, regex: /\A\d+(?:[kmg]b?)?\z/i
+property :maxmemory_policy, String, equal_to: %w(noeviction allkeys-lru volatile-lru allkeys-lfu volatile-lfu allkeys-random volatile-random volatile-ttl)
+property :maxmemory_samples, Integer, callbacks: { 'must be positive' => ->(v) { v > 0 } }
+property :maxclients, Integer, callbacks: { 'must be positive' => ->(v) { v > 0 } }
+property :timeout, Integer, callbacks: { 'must be non-negative' => ->(v) { v >= 0 } }
+property :tcp_keepalive, Integer, callbacks: { 'must be non-negative' => ->(v) { v >= 0 } }
+property :io_threads, Integer, callbacks: { 'must be between 1 and 128' => ->(v) { (1..128).cover?(v) } }
+property :lazyfree_lazy_eviction, [true, false]
+property :lazyfree_lazy_expire, [true, false]
+property :lazyfree_lazy_server_del, [true, false]
+property :activedefrag, [true, false]
+property :slowlog_log_slower_than, Integer
+property :slowlog_max_len, Integer, callbacks: { 'must be non-negative' => ->(v) { v >= 0 } }
+property :latency_monitor_threshold, Integer, callbacks: { 'must be non-negative' => ->(v) { v >= 0 } }
+property :notify_keyspace_events, String
+property :unixsocket, String
+property :unixsocketperm, String, regex: /\A[0-7]{3}\z/
+property :includes, Array
 property :extra_config, Hash, default: {}
 
 default_action :create
@@ -44,7 +65,7 @@ action_class do
 
   def config_content
     directives = [
-      ['bind', new_resource.bind],
+      ['bind', ValkeyCookbook::Config.bind_addresses(new_resource.bind)],
       ['port', new_resource.port],
       ['protected-mode', new_resource.protected_mode ? 'yes' : 'no'],
       ['supervised', new_resource.supervised],
@@ -55,6 +76,40 @@ action_class do
     ]
     directives << ['requirepass', ValkeyCookbook::Config.quote(new_resource.requirepass)] if new_resource.requirepass
     directives << ['maxmemory', new_resource.maxmemory] if new_resource.maxmemory
+    %i(appendfsync auto_aof_rewrite_percentage auto_aof_rewrite_min_size maxmemory_policy maxmemory_samples
+       maxclients timeout tcp_keepalive io_threads lazyfree_lazy_eviction lazyfree_lazy_expire lazyfree_lazy_server_del
+       activedefrag slowlog_log_slower_than slowlog_max_len latency_monitor_threshold unixsocketperm).each do |property|
+      value = new_resource.public_send(property)
+      next if value.nil?
+
+      value = 'yes' if value == true
+      value = 'no' if value == false
+      directives << [property.to_s.tr('_', '-'), value]
+    end
+    directives << ['save', ValkeyCookbook::Config.snapshot_schedule(new_resource.save)] if new_resource.save
+    if new_resource.notify_keyspace_events
+      directives << ['notify-keyspace-events', ValkeyCookbook::Config.quote(new_resource.notify_keyspace_events)]
+    end
+    if new_resource.unixsocket
+      socket_name = ::File.basename(new_resource.unixsocket)
+      unless new_resource.unixsocket == ::File.join(new_resource.run_dir, socket_name) && socket_name.match?(/\A[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\z/)
+        raise ArgumentError, 'Place the Unix socket directly inside the instance run_dir'
+      end
+      if socket_name == "#{resolved_service_name}.pid"
+        raise ArgumentError, 'Unix socket and PID file must have different paths'
+      end
+      directives << ['unixsocket', ValkeyCookbook::Config.quote(new_resource.unixsocket)]
+    elsif new_resource.unixsocketperm
+      raise ArgumentError, 'unixsocketperm requires unixsocket'
+    end
+    if new_resource.includes
+      paths = new_resource.includes
+      raise ArgumentError, 'Duplicate Valkey include path' unless paths.uniq == paths
+      unless paths.all? { |path| path.is_a?(String) && path.start_with?('/') }
+        raise ArgumentError, 'Valkey include requires absolute paths'
+      end
+      directives << ['include', paths]
+    end
     ValkeyCookbook::Config.render(directives + new_resource.extra_config.sort_by { |key, _| key.to_s })
   end
 
@@ -133,11 +188,11 @@ action_class do
 
     ruby_block "wait for #{resolved_service_name} readiness" do
       block do
-        unless valkey_ready?(new_resource.cli_path, new_resource.readiness_host, new_resource.port, new_resource.requirepass)
+        unless valkey_ready?(new_resource.cli_path, new_resource.readiness_host, new_resource.port, new_resource.requirepass, new_resource.unixsocket)
           raise "Valkey #{resolved_service_name} did not become ready"
         end
       end
-      not_if { valkey_ready?(new_resource.cli_path, new_resource.readiness_host, new_resource.port, new_resource.requirepass) }
+      not_if { valkey_ready?(new_resource.cli_path, new_resource.readiness_host, new_resource.port, new_resource.requirepass, new_resource.unixsocket) }
       retries 10
       retry_delay 1
     end
@@ -157,7 +212,7 @@ action_class do
         ExecStart: "#{new_resource.binary_path} #{config_path}",
         KillSignal: 'SIGTERM',
         Restart: new_resource.restart_policy,
-        LimitNOFILE: 10_000,
+        LimitNOFILE: [10_000, new_resource.maxclients.to_i + 32].max,
       },
       Install: {
         WantedBy: 'multi-user.target',

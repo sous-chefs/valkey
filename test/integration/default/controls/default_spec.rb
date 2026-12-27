@@ -83,3 +83,42 @@ control 'valkey-unit-only-restart' do
     its('exit_status') { should eq 0 }
   end
 end
+
+control 'valkey-tuning' do
+  title 'The socket-only server applies its tuning and ordered overrides'
+  cli = 'valkey-cli -s /run/valkey-tuned/valkey.sock'
+  {
+    'port' => '0', 'appendonly' => 'yes', 'appendfsync' => 'always', 'save' => '',
+    'auto-aof-rewrite-percentage' => '75', 'auto-aof-rewrite-min-size' => '8388608',
+    'maxmemory-policy' => 'allkeys-lru', 'maxmemory-samples' => '7', 'maxclients' => '12000',
+    'timeout' => '30', 'tcp-keepalive' => '120', 'io-threads' => '2', 'lazyfree-lazy-eviction' => 'yes',
+    'lazyfree-lazy-expire' => 'yes', 'lazyfree-lazy-server-del' => 'no', 'activedefrag' => 'no',
+    'slowlog-log-slower-than' => '1000', 'slowlog-max-len' => '64', 'latency-monitor-threshold' => '5',
+    'notify-keyspace-events' => 'xE', 'bind' => '127.0.0.1 -::1'
+  }.each do |key, value|
+    describe command("#{cli} --raw CONFIG GET #{key}") do
+      its('stdout') { should eq "#{key}\n#{value}\n" }
+    end
+  end
+  describe file('/run/valkey-tuned/valkey.sock') do
+    its('mode') { should cmp '0770' }
+  end
+end
+
+control 'valkey-persistence-recovery' do
+  title 'Fresh values survive a restart of the RDB and AOF instances'
+  { 'binary' => '-p 6382', 'tuned' => '-s /run/valkey-tuned/valkey.sock' }.each do |instance, endpoint|
+    describe command(<<~SH) do
+      set -eu
+      value=$(cat /proc/sys/kernel/random/uuid)
+      test "$(valkey-cli #{endpoint} SET kitchen-recovery "$value")" = OK
+      systemctl restart valkey-#{instance}
+      test "$(valkey-cli #{endpoint} GET kitchen-recovery)" = "$value"
+    SH
+      its('exit_status') { should eq 0 }
+    end
+  end
+  describe command('valkey-cli -p 6382 --raw CONFIG GET save') do
+    its('stdout') { should eq "save\n60 5 300 1\n" }
+  end
+end
